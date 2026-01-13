@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8" />
+    <title>Sales Tracker</title>
+    <style>
+        body { font-family: sans-serif; margin: 40px; background: #f5f5f5; }
+        input, select, button { margin: 5px; padding: 6px; }
+        table { border-collapse: collapse; width: 100%; background: #fff; margin-top: 20px; }
+        th, td { border: 1px solid #ccc; padding: 8px; }
+        th { cursor: pointer; background: #eee; }
+        button { cursor: pointer; }
+        pre { background: #fff; padding: 10px; }
+        .actions button { margin-right: 4px; }
+    </style>
+</head>
+<body>
+
+<h2>Добавить транзакцию</h2>
+<select id="type">
+    <option value="income">income</option>
+    <option value="expense">expense</option>
+</select>
+<input id="amount" type="number" step="0.01" placeholder="amount" />
+<input id="category" placeholder="category" />
+<input id="date" type="date" />
+<input id="description" placeholder="description" />
+<button onclick="createTx()">Создать</button>
+
+<hr />
+
+<h2>Фильтры</h2>
+<select id="filterType">
+    <option value="">все</option>
+    <option value="income">income</option>
+    <option value="expense">expense</option>
+</select>
+<label>С:</label><input type="date" id="from" />
+<label>По:</label><input type="date" id="to" />
+<button onclick="loadTx()">Применить</button>
+<button onclick="exportCSV()">⬇ CSV</button>
+
+<h2>Транзакции</h2>
+<table>
+    <thead>
+    <tr>
+        <th onclick="sortBy('type')">Type</th>
+        <th onclick="sortBy('amount')">Amount</th>
+        <th onclick="sortBy('category')">Category</th>
+        <th onclick="sortBy('date')">Date</th>
+        <th>Description</th>
+        <th>Actions</th>
+    </tr>
+    </thead>
+    <tbody id="tbody"></tbody>
+</table>
+
+<hr />
+
+<h2>Аналитика</h2>
+<label>С:</label><input type="date" id="fromA" />
+<label>По:</label><input type="date" id="toA" />
+<button onclick="loadAnalytics()">Показать</button>
+<pre id="analytics"></pre>
+
+<script>
+    let transactions = [];
+    let sortField = 'date';
+    let sortAsc = false;
+
+    // 🔒 запрет будущих дат
+    const today = new Date().toISOString().slice(0,10);
+    ['date','from','to','fromA','toA'].forEach(id => {
+        document.getElementById(id).max = today;
+    });
+
+    function sortBy(field) {
+        sortAsc = sortField === field ? !sortAsc : true;
+        sortField = field;
+        render();
+    }
+
+    async function createTx() {
+        await fetch('/api/transactions', {
+            method: 'POST',
+            headers: {'Content-Type':'application/json'},
+            body: JSON.stringify({
+                type: type.value,
+                amount: amount.value.toString(),
+                category: category.value,
+                date: date.value + 'T00:00:00Z',
+                description: description.value
+            })
+        });
+        loadTx();
+    }
+
+    async function deleteTx(id) {
+        if (!confirm('Удалить?')) return;
+        await fetch(`/api/transactions/${id}`, { method: 'DELETE' });
+        loadTx();
+    }
+
+    async function loadTx() {
+        const res = await fetch('/api/transactions');
+        const data = await res.json();
+        transactions = data.result || data;
+
+        const fromVal = from.value;
+        const toVal = to.value;
+
+        transactions = transactions.filter(t => {
+            const d = t.date?.slice(0,10);
+            if (filterType.value && t.type !== filterType.value) return false;
+            if (fromVal && d < fromVal) return false;
+            if (toVal && d > toVal) return false;
+            return true;
+        });
+
+        render();
+    }
+
+    function render() {
+        const tbody = document.getElementById('tbody');
+        tbody.innerHTML = '';
+
+        transactions.sort((a,b) => {
+            let x = a[sortField];
+            let y = b[sortField];
+
+            if (sortField === 'amount') {
+                x = parseFloat(x);
+                y = parseFloat(y);
+            } else {
+                x = (x ?? '').toString().toLowerCase();
+                y = (y ?? '').toString().toLowerCase();
+            }
+
+            if (x < y) return sortAsc ? -1 : 1;
+            if (x > y) return sortAsc ? 1 : -1;
+            return 0;
+        });
+
+        for (const t of transactions) {
+            tbody.innerHTML += `
+<tr>
+<td>${t.type}</td>
+<td>${t.amount}</td>
+<td>${t.category}</td>
+<td>${t.date?.slice(0,10)}</td>
+<td>${t.description || ''}</td>
+<td class="actions">
+<button onclick="deleteTx('${t.id}')">❌</button>
+</td>
+</tr>`;
+        }
+    }
+
+    function exportCSV() {
+        const params = new URLSearchParams();
+        if (filterType.value) params.append('type', filterType.value);
+        if (from.value) params.append('from', from.value + 'T00:00:00Z');
+        if (to.value) params.append('to', to.value + 'T23:59:59Z');
+        window.location = '/api/transactions/csv?' + params.toString();
+    }
+
+    async function loadAnalytics() {
+        const res = await fetch(`/api/analytics/summary?from=${fromA.value}&to=${toA.value}`);
+        const data = await res.json();
+        analytics.innerText = JSON.stringify(data.result || data, null, 2);
+    }
+
+    loadTx();
+</script>
+</body>
+</html>

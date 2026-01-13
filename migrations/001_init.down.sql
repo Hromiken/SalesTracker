@@ -1,0 +1,2 @@
+DROP TABLE IF EXISTS wb.transactions;
+DROP SCHEMA IF EXISTS wb;
