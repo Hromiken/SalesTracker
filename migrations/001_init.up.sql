@@ -1,6 +1,6 @@
 CREATE SCHEMA IF NOT EXISTS wb;
 
-CREATE TABLE wb.transactions
+CREATE TABLE IF NOT EXISTS wb.transactions
 (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     type        VARCHAR(10)    NOT NULL CHECK (type IN ('income', 'expense')),
